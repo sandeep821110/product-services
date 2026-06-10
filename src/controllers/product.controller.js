@@ -144,3 +144,28 @@ export const deleteProduct = async (req, res, next) => {
     next(err);
   }
 };
+
+export const checkPincode = async (req, res, next) => {
+  try {
+    const { id, pincode } = req.params;
+    const result = await productService.checkPincodeServiceability(id, pincode);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const updatePincodes = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { pincodes, pincodeDiscount } = req.body;
+    const product = await productService.updatePincodes(id, pincodes, pincodeDiscount);
+    res.status(200).json({
+      success: true,
+      message: "Product pincodes updated successfully",
+      data: product,
+    });
+  } catch (err) {
+    next(err);
+  }
+};

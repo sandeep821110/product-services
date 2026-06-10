@@ -29,6 +29,21 @@ export const parseMultipartData = (req, res, next) => {
   }
   delete req.body.sizeQuantity;
 
+  // Handle 'pincodes' field
+  const rawPincodes = req.body.pincodes;
+  if (rawPincodes) {
+    if (typeof rawPincodes === 'string') {
+      try {
+        const parsed = JSON.parse(rawPincodes);
+        req.body.pincodes = Array.isArray(parsed) ? parsed : rawPincodes.split(',').map(s => s.trim()).filter(Boolean);
+      } catch {
+        req.body.pincodes = rawPincodes.split(',').map(s => s.trim()).filter(Boolean);
+      }
+    } else if (Array.isArray(rawPincodes)) {
+      req.body.pincodes = rawPincodes;
+    }
+  }
+
   // Handle 'images' field: combine uploaded files with existing image URLs
   let allImages = [];
   if (req.files && req.files.length > 0) {

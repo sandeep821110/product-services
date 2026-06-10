@@ -2,6 +2,7 @@ import * as repo from "../repositories/product.repository.js";
 import redis from "../config/redis.js";
 import { publishEvent } from "../config/rabbitmq.js";
 import { logger } from "../utils/logger.js";
+import axios from "axios";
 
 // A simple custom error for semantic purposes in the service layer.
 class NotFoundError extends Error {
@@ -109,7 +110,7 @@ export const updateProduct = async (id, data) => {
     if (existing) {
       const price = data.price !== undefined ? data.price : existing.price;
       const discount = data.discount !== undefined ? data.discount : existing.discount;
-      data.discountPrice = price - (price * (discount || 0)) / 100;
+      data.discountPrice = Math.round(price - (price * (discount || 0)) / 100);
     }
   }
   const updatedProduct = await repo.update(id, data);
@@ -168,5 +169,73 @@ export const updateStock = async (productId, stockUpdates) => {
     publishEvent({ type: "PRODUCT_STOCK_UPDATED", product: updatedProduct }).catch(() => {}),
   ]);
 
+  return updatedProduct;
+};
+
+export const checkPincodeServiceability = async (productId, pincode) => {
+  const product = await repo.findById(productId);
+  if (!product) {
+    throw new NotFoundError(`Product with ID ${productId} not found.`);
+  }
+
+  // Check if pincode exists in the master pincode database
+  let pincodeInDb = false;
+  let pincodeServiceAvailable = true;
+  try {
+    const pincodeServiceUrl = process.env.PINCODE_SERVICE_URL || "http://localhost:5005";
+    const response = await axios.get(`${pincodeServiceUrl}/api/pincodes/${pincode}`, {
+      timeout: 3000,
+      validateStatus: (status) => status === 200 || status === 404,
+    });
+    pincodeInDb = response.status === 200;
+  } catch (err) {
+    if (err.response?.status === 404) {
+      pincodeInDb = false;
+    } else {
+      logger.warn(`Pincode service unavailable: ${err.message}, falling back to product-level check`);
+      pincodeServiceAvailable = false;
+    }
+  }
+
+  // Also check product-level pincode restrictions (if configured, only those pincodes are allowed)
+  const productPincodes = product.pincodes || [];
+  const inProductPincodes = productPincodes.length === 0 || productPincodes.includes(pincode);
+
+  // If pincode-service is unavailable, fall back to product-level check only
+  const isServiceable = pincodeServiceAvailable ? pincodeInDb && inProductPincodes : inProductPincodes;
+
+  let effectiveDiscount = Number(product.discount) || 0;
+  if (product.pincodeDiscount && product.pincodeDiscount.get) {
+    const pincodeDiscount = product.pincodeDiscount.get(pincode);
+    if (pincodeDiscount !== undefined) {
+      effectiveDiscount = Number(pincodeDiscount);
+    }
+  }
+
+  const price = Number(product.price) || 0;
+  const discountPrice = price - (price * effectiveDiscount) / 100;
+
+  return {
+    isServiceable,
+    pincode,
+    productId: product._id,
+    productName: product.name,
+    discount: effectiveDiscount,
+    price,
+    discountPrice: Math.round(discountPrice),
+    estimatedDays: isServiceable ? "1-2" : null,
+  };
+};
+
+export const updatePincodes = async (productId, pincodes, pincodeDiscount) => {
+  const updateData = { pincodes: pincodes || [] };
+  if (pincodeDiscount) {
+    updateData.pincodeDiscount = pincodeDiscount;
+  }
+  const updatedProduct = await repo.update(productId, updateData);
+  if (!updatedProduct) {
+    throw new NotFoundError(`Product with ID ${productId} not found.`);
+  }
+  await invalidateCaches(productId).catch(err => logger.warn(`Cache invalidation failed: ${err.message}`));
   return updatedProduct;
 };

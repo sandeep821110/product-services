@@ -121,6 +121,27 @@ const productSchema = new mongoose.Schema(
       default: false,
       index: true,
     },
+
+    pincodes: {
+      type: [String],
+      default: [],
+      validate: {
+        validator: function (v) {
+          return v.every(p => /^\d{6}$/.test(p));
+        },
+        message: "Each pincode must be a 6-digit number",
+      },
+    },
+
+    pincodeDiscount: {
+      type: Map,
+      of: {
+        type: Number,
+        min: 0,
+        max: 100,
+      },
+      default: new Map(),
+    },
   },
   {
     timestamps: true,
@@ -147,7 +168,8 @@ productSchema.virtual("totalStock").get(function () {
  */
 productSchema.pre("save", function (next) {
   if (this.isModified("price") || this.isModified("discount")) {
-    this.discountPrice = this.price - (this.price * (this.discount || 0)) / 100;
+    const discountVal = Number(this.discount) || 0;
+    this.discountPrice = Math.round(this.price - (this.price * discountVal) / 100);
   }
   next();
 });

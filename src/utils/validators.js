@@ -39,6 +39,12 @@ const productCreateSchema = Joi.object({
   images: Joi.array().items(Joi.string()).default([]),
   bestseller: Joi.boolean().default(false),
   isShown: Joi.boolean().default(true),
+  pincodes: Joi.array().items(Joi.string().regex(/^\d{6}$/)).default([]),
+}).custom((value, helpers) => {
+  if (value.price && value.discount !== undefined) {
+    value.discountPrice = Math.round(value.price - (value.price * value.discount) / 100);
+  }
+  return value;
 });
 
 /**
@@ -63,6 +69,12 @@ const productUpdateSchema = Joi.object({
   images: Joi.array().items(Joi.string()),
   bestseller: Joi.boolean(),
   isShown: Joi.boolean(),
+  pincodes: Joi.array().items(Joi.string().regex(/^\d{6}$/)),
+}).custom((value, helpers) => {
+  if (value.price && value.discount !== undefined) {
+    value.discountPrice = Math.round(value.price - (value.price * value.discount) / 100);
+  }
+  return value;
 }).min(1);
 
 /**

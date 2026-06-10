@@ -57,4 +57,18 @@ router.patch(
   productController.decrementStock
 );
 
+// Check pincode serviceability for a product
+router.get(
+  "/:id/pincode/:pincode",
+  productController.checkPincode
+);
+
+// Update product pincodes (admin only)
+router.put(
+  "/:id/pincodes",
+  verifyToken,
+  verifyAdmin,
+  productController.updatePincodes
+);
+
 export default router;
