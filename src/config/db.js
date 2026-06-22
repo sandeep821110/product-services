@@ -43,3 +43,10 @@ export const closeDB = async () => {
     logger.error("Error closing MongoDB connection:", err.message);
   }
 };
+
+export const checkDBHealth = () => {
+  const state = mongoose.connection.readyState;
+  const stateMap = { 0: "disconnected", 1: "connected", 2: "connecting", 3: "disconnecting" };
+  const status = state === 1 ? "healthy" : "unhealthy";
+  return { status, message: `MongoDB is ${stateMap[state] || "unknown"}` };
+};

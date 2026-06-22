@@ -5,7 +5,7 @@ import upload from "../middleware/upload.middleware.js";
 import { parseMultipartData } from "../middleware/parseMultipartData.middleware.js";
 import { validate, productSchema, productUpdateSchema } from "../middleware/validate.js";
 // The AUTHENTICATION.md file mentions verifyToken and verifyAdmin middleware for securing endpoints.
-import { verifyToken, verifyAdmin } from "../middleware/auth.middleware.js";
+import { verifyToken, requirePermission } from "../middleware/auth.middleware.js";
 
 
 const router = Router();
@@ -15,12 +15,11 @@ router.get("/", productController.getProducts);
 router.get("/filters", productController.getAvailableFilters);
 router.get("/:id", productController.getProductById);
 
-// Admin-protected routes
 router.post(
   "/",
   verifyToken,
-  verifyAdmin,
-  upload.array("images", 10), // 'images' is the field name, 10 is the max number of files
+  requirePermission("products:create"),
+  upload.array("images", 10),
   parseMultipartData,
   validate(productSchema),
   productController.createProduct
@@ -29,7 +28,7 @@ router.post(
 router.put(
   "/:id",
   verifyToken,
-  verifyAdmin,
+  requirePermission("products:update"),
   upload.array("images", 10),
   parseMultipartData,
   validate(productUpdateSchema),
@@ -39,35 +38,31 @@ router.put(
 router.delete(
   "/:id",
   verifyToken,
-  verifyAdmin,
+  requirePermission("products:delete"),
   productController.deleteProduct
 );
 
-// Route to update stock for specific sizes
 router.patch(
   "/:id/stock",
   verifyToken,
-  verifyAdmin,
+  requirePermission("products:update"),
   productController.updateStock
 );
 
-// Internal route to decrement stock when orders are placed
 router.patch(
   "/:id/stock/decrement",
   productController.decrementStock
 );
 
-// Check pincode serviceability for a product
 router.get(
   "/:id/pincode/:pincode",
   productController.checkPincode
 );
 
-// Update product pincodes (admin only)
 router.put(
   "/:id/pincodes",
   verifyToken,
-  verifyAdmin,
+  requirePermission("products:update"),
   productController.updatePincodes
 );
 

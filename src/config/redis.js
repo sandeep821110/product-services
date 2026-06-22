@@ -47,4 +47,26 @@ redis.on("reconnecting", () => {
   logger.info("Redis reconnecting...");
 });
 
+export const isRedisAvailable = () => redis.status === "ready";
+
+export const getRedisStatus = () => ({
+  connected: redis.status === "ready",
+  status: redis.status,
+});
+
+export const checkRedisHealth = async () => {
+  if (redis.status !== "ready") {
+    return { status: "unhealthy", message: `Redis not ready (${redis.status})` };
+  }
+  try {
+    const pong = await Promise.race([
+      redis.ping(),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("Ping timeout")), 3000))
+    ]);
+    return { status: "healthy", message: pong };
+  } catch (error) {
+    return { status: "unhealthy", message: error.message };
+  }
+};
+
 export default redis;

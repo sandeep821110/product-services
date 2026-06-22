@@ -9,6 +9,9 @@ import { fileURLToPath } from "url";
 import productRoutes from "./routes/product.routes.js";
 import errorHandler from "./middleware/errorHandler.js";
 import { logger } from "./utils/logger.js";
+import { checkDBHealth } from "./config/db.js";
+import { checkRedisHealth } from "./config/redis.js";
+import { checkRabbitMQHealth } from "./config/rabbitmq.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -58,8 +61,28 @@ const createApp = () => {
   });
 
   // Health check endpoint
-  app.get("/health", (req, res) => {
-    res.status(200).json({ status: "OK", timestamp: new Date().toISOString() });
+  app.get("/health", async (req, res, next) => {
+    try {
+      const mongoHealth = checkDBHealth();
+      const redisHealth = await checkRedisHealth();
+      const rabbitMQHealth = await checkRabbitMQHealth();
+
+      const deps = [mongoHealth, redisHealth, rabbitMQHealth];
+      const overallStatus = deps.every(d => d.status === "healthy") ? "healthy" : "degraded";
+
+      res.status(overallStatus === "healthy" ? 200 : 503).json({
+        status: overallStatus,
+        timestamp: new Date().toISOString(),
+        uptime: process.uptime(),
+        services: {
+          mongodb: mongoHealth,
+          redis: redisHealth,
+          rabbitmq: rabbitMQHealth,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
   });
 
   // API Routes

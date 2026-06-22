@@ -3,6 +3,7 @@ import { logger } from "../utils/logger.js";
 
 let channel;
 let connection;
+let isConnected = false;
 
 /**
  * Connects to RabbitMQ and asserts the required queue
@@ -24,14 +25,17 @@ export const connectRabbitMQ = async () => {
     });
 
     logger.info("RabbitMQ connected and queue asserted");
+    isConnected = true;
 
     // Error handlers
     connection.on("error", (err) => {
       logger.error("RabbitMQ connection error:", err.message);
+      isConnected = false;
     });
 
     connection.on("close", () => {
       logger.warn("RabbitMQ connection closed");
+      isConnected = false;
     });
 
     return { channel, connection };
@@ -40,6 +44,7 @@ export const connectRabbitMQ = async () => {
     logger.warn("Continuing without RabbitMQ — events will not be published");
     channel = null;
     connection = null;
+    isConnected = false;
     return { channel: null, connection: null };
   }
 };
@@ -90,5 +95,26 @@ export const closeRabbitMQ = async () => {
     }
   } catch (err) {
     logger.error("Error closing RabbitMQ connection:", err.message);
+  }
+};
+
+export const isRabbitMQConnected = () => isConnected;
+
+export const getRabbitMQStatus = () => ({
+  connected: isConnected,
+  hasChannel: channel !== null,
+});
+
+export const checkRabbitMQHealth = async () => {
+  if (!isConnected || !channel) {
+    return { status: "disconnected", message: "RabbitMQ not connected" };
+  }
+  try {
+    const healthQueue = `health-check-${Date.now()}`;
+    await channel.assertQueue(healthQueue, { exclusive: true });
+    await channel.deleteQueue(healthQueue);
+    return { status: "healthy", message: "RabbitMQ is operational" };
+  } catch (error) {
+    return { status: "unhealthy", message: error.message };
   }
 };

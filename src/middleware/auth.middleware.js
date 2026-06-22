@@ -25,10 +25,20 @@ export const authenticate = (req, res, next) => {
 
     try {
       const decoded = jwt.verify(accessToken, getAccessSecret());
+      const validLevels = ["superadmin", "manager", "support"];
+      const rawLevel = decoded.adminLevel || "superadmin";
+      const adminLevel = validLevels.includes(rawLevel) ? rawLevel : "superadmin";
+      const validStatuses = ["active", "inactive", "suspended", "pending"];
+      const rawStatus = decoded.status || "active";
+      const status = validStatuses.includes(rawStatus) ? rawStatus : "active";
       req.user = {
         id: decoded.id,
         email: decoded.email || null,
         role: decoded.role || "user",
+        adminLevel,
+        permissions: decoded.permissions || [],
+        routes: decoded.routes || [],
+        status,
       };
       return next();
     } catch (err) {
@@ -69,10 +79,20 @@ export const verifyToken = (req, res, next) => {
       });
     }
     const decoded = jwt.verify(token, getAccessSecret());
+    const validLevels = ["superadmin", "manager", "support"];
+    const rawLevel = decoded.adminLevel || "superadmin";
+    const adminLevel = validLevels.includes(rawLevel) ? rawLevel : "superadmin";
+    const validStatuses = ["active", "inactive", "suspended", "pending"];
+    const rawStatus = decoded.status || "active";
+    const status = validStatuses.includes(rawStatus) ? rawStatus : "active";
     req.user = {
       id: decoded.id,
       email: decoded.email || null,
       role: decoded.role || "user",
+      adminLevel,
+      permissions: decoded.permissions || [],
+      routes: decoded.routes || [],
+      status,
     };
     next();
   } catch (err) {
@@ -122,4 +142,44 @@ export const verifyAdmin = (req, res, next) => {
   }
 
   next();
+};
+
+export const requireAdminLevel = (...levels) => (req, res, next) => {
+  if (!req.user) {
+    return res.status(401).json({ success: false, message: "Authentication required", code: "NOT_AUTHENTICATED" });
+  }
+  if (req.user.role !== "admin") {
+    return res.status(403).json({ success: false, message: "Admin access required", code: "FORBIDDEN" });
+  }
+  if (req.user.status !== "active") {
+    return res.status(403).json({ success: false, message: `Admin account is ${req.user.status}`, code: "ADMIN_NOT_ACTIVE" });
+  }
+  if (req.user.adminLevel === "superadmin") return next();
+  if (levels.length > 0 && !levels.includes(req.user.adminLevel)) {
+    return res.status(403).json({ success: false, message: "Insufficient admin permissions", code: "INSUFFICIENT_LEVEL" });
+  }
+  next();
+};
+
+const LEVEL_PERMISSIONS = {
+  manager: ["orders:read", "orders:update", "orders:cancel", "products:create", "products:update", "tracking:read", "tracking:update", "riders:read", "riders:manage", "coupons:create", "coupons:read", "queries:read", "queries:update", "slides:create", "slides:update", "search:manage"],
+  support: ["orders:read", "tracking:read", "riders:read", "coupons:read", "queries:read", "queries:update"],
+};
+
+export const requirePermission = (...perms) => (req, res, next) => {
+  if (!req.user) {
+    return res.status(401).json({ success: false, message: "Authentication required", code: "NOT_AUTHENTICATED" });
+  }
+  if (req.user.role !== "admin") {
+    return res.status(403).json({ success: false, message: "Admin access required", code: "FORBIDDEN" });
+  }
+  if (req.user.status !== "active") {
+    return res.status(403).json({ success: false, message: `Admin account is ${req.user.status}`, code: "ADMIN_NOT_ACTIVE" });
+  }
+  if (req.user.adminLevel === "superadmin") return next();
+  const userPerms = req.user.permissions || [];
+  if (perms.some(p => userPerms.includes(p))) return next();
+  const fallbackPerms = LEVEL_PERMISSIONS[req.user.adminLevel] || [];
+  if (perms.some(p => fallbackPerms.includes(p))) return next();
+  return res.status(403).json({ success: false, message: "Insufficient permissions", code: "INSUFFICIENT_PERMISSION" });
 };
