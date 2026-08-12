@@ -2,8 +2,13 @@ import mongoose from 'mongoose';
 import { SearchIndex } from '../search-services/src/models/search.model.js';
 
 async function main() {
-  const prodUri = 'mongodb+srv://monuku821110:1qyqD6xzRDPtn5Sr@cluster0.yvwwzxz.mongodb.net/product_services';
-  const searchUri = 'mongodb+srv://sandeepku821110:gIb5wY15Ic87StJZ@cluster0.fjczx0m.mongodb.net/auth_serviceses';
+  const prodUri = process.env.PRODUCT_MONGO_URI;
+  const searchUri = process.env.SEARCH_MONGO_URI;
+
+  if (!prodUri || !searchUri) {
+    console.error('Set PRODUCT_MONGO_URI and SEARCH_MONGO_URI environment variables.');
+    process.exit(1);
+  }
 
   const prodConn = await mongoose.createConnection(prodUri).asPromise();
   const schema = new mongoose.Schema({}, { collection: 'products', strict: false });

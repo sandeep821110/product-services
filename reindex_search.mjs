@@ -2,8 +2,13 @@ import mongoose from 'mongoose';
 import { getESClient, getIndexName, ensureIndex } from '../search-services/src/config/elasticsearch.js';
 import { SearchIndex } from '../search-services/src/models/search.model.js';
 
-const productUri = 'mongodb+srv://monuku821110:1qyqD6xzRDPtn5Sr@cluster0.yvwwzxz.mongodb.net/product_services';
-const searchUri = 'mongodb+srv://sandeepku821110:gIb5wY15Ic87StJZ@cluster0.fjczx0m.mongodb.net/auth_serviceses';
+const productUri = process.env.PRODUCT_MONGO_URI;
+const searchUri = process.env.SEARCH_MONGO_URI;
+
+if (!productUri || !searchUri) {
+  console.error('Set PRODUCT_MONGO_URI and SEARCH_MONGO_URI environment variables.');
+  process.exit(1);
+}
 
 try {
   // Connect to product DB

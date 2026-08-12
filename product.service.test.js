@@ -116,6 +116,8 @@ describe("Product Service (Unit)", () => {
       expect(result).toEqual(dbProducts);
       expect(repo.findAll).toHaveBeenCalledWith(queryParams);
       expect(redis.set).toHaveBeenCalledWith(cacheKey, JSON.stringify(dbProducts), "EX", 300);
+      // Cache writes are fire-and-forget; wait a tick for the microtask to run.
+      await new Promise(resolve => setImmediate(resolve));
       expect(redis.sadd).toHaveBeenCalledWith("products_list_cache_keys", cacheKey);
     });
   });

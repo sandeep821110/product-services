@@ -21,6 +21,15 @@ jest.mock("./src/config/rabbitmq.js", () => ({
   publishEvent: jest.fn(),
 }));
 
+jest.mock("./src/config/kafka.js", () => ({
+  connectKafka: jest.fn().mockResolvedValue(true),
+  closeKafka: jest.fn().mockResolvedValue(true),
+  publishProductEvent: jest.fn().mockResolvedValue(true),
+  isKafkaConnected: jest.fn(() => true),
+  getKafkaStatus: jest.fn(() => ({})),
+  checkKafkaHealth: jest.fn(async () => ({ status: "healthy" })),
+}));
+
 jest.mock("./src/config/cloudinary.js", () => ({
   __esModule: true,
   default: {

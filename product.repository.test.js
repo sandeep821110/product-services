@@ -42,12 +42,12 @@ describe("Product Repository (Integration)", () => {
     });
 
     it("should find all non-deleted products", async () => {
-      const products = await repo.findAll();
+      const { products } = await repo.findAll();
       expect(products.length).toBe(2);
     });
 
     it("should respect pagination", async () => {
-      const products = await repo.findAll({ page: 2, limit: 1 });
+      const { products } = await repo.findAll({ page: 2, limit: 1 });
       expect(products.length).toBe(1);
       // With default sort (createdAt desc), page 2 gives the oldest (first created)
       expect(products[0].name).toBe("Test Whey");
@@ -56,7 +56,7 @@ describe("Product Repository (Integration)", () => {
     it("should filter products by a given filter", async () => {
       // The beforeEach creates two products with category "Protein"
       await Product.create({ ...productData, name: "Vitamins C", category: "Vitamins" });
-      const products = await repo.findAll({ filters: { category: "Vitamins" } });
+      const { products } = await repo.findAll({ filters: { category: "Vitamins" } });
       expect(products.length).toBe(1);
       expect(products[0].name).toBe("Vitamins C");
     });
@@ -66,7 +66,7 @@ describe("Product Repository (Integration)", () => {
       await Product.create({ ...productData, name: "Expensive", price: 200 });
       await Product.create({ ...productData, name: "Cheap", price: 25 });
       // The two from beforeEach are price 50
-      const products = await repo.findAll({ sortBy: "price", sortOrder: "asc" });
+      const { products } = await repo.findAll({ sortBy: "price", sortOrder: "asc" });
       expect(products.length).toBe(4);
       expect(products[0].price).toBe(25);
       expect(products[1].price).toBe(50);
@@ -78,7 +78,7 @@ describe("Product Repository (Integration)", () => {
       await Product.create({ ...productData, name: "Expensive", price: 200 });
       await Product.create({ ...productData, name: "Cheap", price: 25 });
       // The two from beforeEach are price 50
-      const products = await repo.findAll({ sortBy: "price", sortOrder: "desc" });
+      const { products } = await repo.findAll({ sortBy: "price", sortOrder: "desc" });
       expect(products.length).toBe(4);
       expect(products[0].price).toBe(200);
       expect(products[1].price).toBe(50);
@@ -89,7 +89,7 @@ describe("Product Repository (Integration)", () => {
     it("should filter products by a text search term", async () => {
       await Product.create({ ...productData, name: "Special Whey Protein" });
       await Product.create({ ...productData, name: "Regular Casein" });
-      const products = await repo.findAll({ filters: { search: "Whey" } });
+      const { products } = await repo.findAll({ filters: { search: "Whey" } });
       // "Test Whey" (created in beforeEach) and "Special Whey Protein" both match
       expect(products.length).toBe(2);
       expect(products.map(p => p.name)).toEqual(expect.arrayContaining(["Test Whey", "Special Whey Protein"]));

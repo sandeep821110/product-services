@@ -7,6 +7,7 @@ const getRefreshSecret = () => process.env.JWT_REFRESH_SECRET || process.env.JWT
 const extractAccessToken = (req) => {
   const auth = req.headers.authorization;
   if (auth && auth.startsWith("Bearer ")) return auth.split(" ")[1];
+  if (req.cookies?.accessToken) return req.cookies.accessToken;
   if (req.cookies?.authToken) return req.cookies.authToken;
   return null;
 };
@@ -23,13 +24,12 @@ export const authenticate = (req, res, next) => {
       });
     }
 
-    try {
-      const decoded = jwt.verify(accessToken, getAccessSecret());
+    const decodeAndSetUser = (decoded) => {
       const validLevels = ["superadmin", "manager", "support"];
-      const rawLevel = decoded.adminLevel || "superadmin";
-      const adminLevel = validLevels.includes(rawLevel) ? rawLevel : "superadmin";
+      const rawLevel = decoded.adminLevel;
+      const adminLevel = validLevels.includes(rawLevel) ? rawLevel : null;
       const validStatuses = ["active", "inactive", "suspended", "pending"];
-      const rawStatus = decoded.status || "active";
+      const rawStatus = decoded.status;
       const status = validStatuses.includes(rawStatus) ? rawStatus : "active";
       req.user = {
         id: decoded.id,
@@ -40,23 +40,75 @@ export const authenticate = (req, res, next) => {
         routes: decoded.routes || [],
         status,
       };
+    };
+
+    try {
+      const decoded = jwt.verify(accessToken, getAccessSecret());
+      decodeAndSetUser(decoded);
       return next();
     } catch (err) {
-      if (err.name === "TokenExpiredError") {
+      if (err.name !== "TokenExpiredError") {
+        if (err.name === "JsonWebTokenError") {
+          return res.status(401).json({
+            success: false,
+            message: "Invalid or malformed access token",
+            code: "INVALID_TOKEN",
+          });
+        }
+        throw err;
+      }
+
+      // Access token expired: try to refresh via refresh token cookie
+      const refreshToken = req.cookies?.refreshToken || req.cookies?.refresh_token;
+      if (!refreshToken) {
         return res.status(401).json({
           success: false,
           message: "Access token expired",
           code: "TOKEN_EXPIRED",
         });
       }
-      if (err.name === "JsonWebTokenError") {
+
+      let decodedRefresh;
+      try {
+        decodedRefresh = jwt.verify(refreshToken, getRefreshSecret());
+      } catch (refreshErr) {
+        if (refreshErr.name === "TokenExpiredError") {
+          return res.status(401).json({
+            success: false,
+            message: "Refresh token expired",
+            code: "REFRESH_EXPIRED",
+          });
+        }
         return res.status(401).json({
           success: false,
-          message: "Invalid access token",
-          code: "INVALID_TOKEN",
+          message: "Invalid refresh token",
+          code: "INVALID_REFRESH",
         });
       }
-      throw err;
+
+      const newAccessToken = jwt.sign(
+        {
+          id: decodedRefresh.id,
+          email: decodedRefresh.email,
+          role: decodedRefresh.role,
+          adminLevel: decodedRefresh.adminLevel,
+          status: decodedRefresh.status,
+          permissions: decodedRefresh.permissions,
+          routes: decodedRefresh.routes,
+        },
+        getAccessSecret(),
+        { expiresIn: process.env.JWT_EXPIRES_IN || "15m" }
+      );
+
+      res.cookie("accessToken", newAccessToken, {
+        httpOnly: true,
+        sameSite: "strict",
+        secure: process.env.NODE_ENV === "production",
+        maxAge: Number(process.env.JWT_EXPIRES_MS) || 15 * 60 * 1000,
+      });
+      res.setHeader("x-access-token", newAccessToken);
+      decodeAndSetUser(decodedRefresh);
+      return next();
     }
   } catch (err) {
     logger.error("Authentication middleware error:", err.message);
@@ -80,10 +132,10 @@ export const verifyToken = (req, res, next) => {
     }
     const decoded = jwt.verify(token, getAccessSecret());
     const validLevels = ["superadmin", "manager", "support"];
-    const rawLevel = decoded.adminLevel || "superadmin";
-    const adminLevel = validLevels.includes(rawLevel) ? rawLevel : "superadmin";
+    const rawLevel = decoded.adminLevel;
+    const adminLevel = validLevels.includes(rawLevel) ? rawLevel : null;
     const validStatuses = ["active", "inactive", "suspended", "pending"];
-    const rawStatus = decoded.status || "active";
+    const rawStatus = decoded.status;
     const status = validStatuses.includes(rawStatus) ? rawStatus : "active";
     req.user = {
       id: decoded.id,
@@ -120,28 +172,37 @@ export const verifyToken = (req, res, next) => {
 };
 
 export const verifyAdmin = (req, res, next) => {
-  if (!req.user) {
-    return res.status(401).json({
+  try {
+    if (!req.user) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication required",
+        code: "NOT_AUTHENTICATED",
+      });
+    }
+
+    if (req.user.role !== "admin") {
+      logger.warn("Admin access denied", {
+        path: req.path,
+        userId: req.user.id,
+        userRole: req.user.role,
+      });
+      return res.status(403).json({
+        success: false,
+        message: "Admin access required",
+        code: "FORBIDDEN",
+      });
+    }
+
+    next();
+  } catch (err) {
+    logger.error("Authorization middleware error:", err.message);
+    return res.status(500).json({
       success: false,
-      message: "Authentication required",
-      code: "NOT_AUTHENTICATED",
+      message: "Authorization error",
+      code: "AUTH_ERROR",
     });
   }
-
-  if (req.user.role !== "admin") {
-    logger.warn("Admin access denied", {
-      path: req.path,
-      userId: req.user.id,
-      userRole: req.user.role,
-    });
-    return res.status(403).json({
-      success: false,
-      message: "Admin access required",
-      code: "FORBIDDEN",
-    });
-  }
-
-  next();
 };
 
 export const requireAdminLevel = (...levels) => (req, res, next) => {

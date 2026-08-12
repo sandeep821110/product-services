@@ -25,7 +25,7 @@ export const parseMultipartData = (req, res, next) => {
   } else if (rawSize && Array.isArray(rawSize)) {
     req.body.size = rawSize;
   } else {
-    req.body.size = [];
+    delete req.body.size;
   }
   delete req.body.sizeQuantity;
 
@@ -48,10 +48,13 @@ export const parseMultipartData = (req, res, next) => {
   let allImages = [];
   if (req.files && req.files.length > 0) {
     allImages = req.files.map((file) => {
-      if (file.path.startsWith("http")) {
+      if (file.path && file.path.startsWith("http")) {
         return file.path;
       }
-      return `/uploads/${file.filename}`;
+      if (file.filename) {
+        return `/uploads/${file.filename}`;
+      }
+      return file.path;
     });
   }
   if (req.body.images) {

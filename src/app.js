@@ -4,7 +4,6 @@ import helmet from "helmet";
 import compression from "compression";
 import cookieParser from "cookie-parser";
 import path from "path";
-import { fileURLToPath } from "url";
 
 import productRoutes from "./routes/product.routes.js";
 import errorHandler from "./middleware/errorHandler.js";
@@ -12,9 +11,8 @@ import { logger } from "./utils/logger.js";
 import { checkDBHealth } from "./config/db.js";
 import { checkRedisHealth } from "./config/redis.js";
 import { checkRabbitMQHealth } from "./config/rabbitmq.js";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+import { checkKafkaHealth, getKafkaStatus } from "./config/kafka.js";
+import paths from "./utils/paths.js";
 
 const createApp = () => {
   const app = express();
@@ -28,7 +26,7 @@ const createApp = () => {
   app.use(cookieParser());
   app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
   app.use(compression());
-  app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
+  app.use("/uploads", express.static(path.join(paths.getProjectRoot(), "uploads")));
   const corsOrigins = process.env.CORS_ORIGIN
     ? process.env.CORS_ORIGIN.split(",").map(s => s.trim()).filter(Boolean)
     : ["http://localhost:5173", "http://localhost:5174"];
@@ -66,8 +64,9 @@ const createApp = () => {
       const mongoHealth = checkDBHealth();
       const redisHealth = await checkRedisHealth();
       const rabbitMQHealth = await checkRabbitMQHealth();
+      const kafkaHealth = await checkKafkaHealth();
 
-      const deps = [mongoHealth, redisHealth, rabbitMQHealth];
+      const deps = [mongoHealth, redisHealth, rabbitMQHealth, kafkaHealth];
       const overallStatus = deps.every(d => d.status === "healthy") ? "healthy" : "degraded";
 
       res.status(overallStatus === "healthy" ? 200 : 503).json({
@@ -78,6 +77,7 @@ const createApp = () => {
           mongodb: mongoHealth,
           redis: redisHealth,
           rabbitmq: rabbitMQHealth,
+          kafka: { status: kafkaHealth.status, message: kafkaHealth.message, ...getKafkaStatus() },
         },
       });
     } catch (error) {

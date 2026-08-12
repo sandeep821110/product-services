@@ -168,8 +168,12 @@ productSchema.virtual("totalStock").get(function () {
  */
 productSchema.pre("save", function (next) {
   if (this.isModified("price") || this.isModified("discount")) {
+    const price = Number(this.price);
     const discountVal = Number(this.discount) || 0;
-    this.discountPrice = Math.round(this.price - (this.price * discountVal) / 100);
+    this.discountPrice =
+      discountVal > 0
+        ? Math.round(price - (price * discountVal) / 100)
+        : price;
   }
   next();
 });

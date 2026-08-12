@@ -49,6 +49,18 @@ export const findAll = async ({
       delete filters.size;
     }
 
+    if (filters.minPrice !== undefined || filters.maxPrice !== undefined) {
+      queryFilters.price = {};
+      if (filters.minPrice !== undefined) {
+        queryFilters.price.$gte = Number(filters.minPrice);
+      }
+      if (filters.maxPrice !== undefined) {
+        queryFilters.price.$lte = Number(filters.maxPrice);
+      }
+      delete filters.minPrice;
+      delete filters.maxPrice;
+    }
+
     Object.assign(queryFilters, filters);
 
     const sortObj = {};
@@ -218,38 +230,115 @@ export const getAvailableFilters = async () => {
 
 export const decrementStock = async (id, stockDecrements) => {
   try {
-    const product = await Product.findOne({ _id: id, isDeleted: false });
+    const product = await Product.findOne({ _id: id, isDeleted: false })
+      .select("size")
+      .exec();
+
     if (!product) {
       logger.debug("Product not found for stock decrement", { productId: id });
       return null;
     }
 
-    let stockWasModified = false;
+    // Pre-validate every decrement against the current snapshot so a failed
+    // size does not leave earlier sizes partially decremented.
     for (const dec of stockDecrements) {
-      const sizeIndex = product.size.findIndex(s => s.size === dec.size);
-      if (sizeIndex > -1) {
-        const current = product.size[sizeIndex].quantity;
-        const deduct = dec.quantity || 1;
-        if (current < deduct) {
-          logger.warn("Insufficient stock for product", { productId: id, size: dec.size, available: current, requested: deduct });
-          throw new Error(`Insufficient stock for size ${dec.size}. Available: ${current}, Requested: ${deduct}`);
-        }
-        product.size[sizeIndex].quantity = current - deduct;
-        stockWasModified = true;
-      } else {
+      const deduct = Number(dec.quantity);
+      if (!Number.isFinite(deduct) || deduct <= 0) {
+        throw new Error("Stock decrement quantity must be a positive number");
+      }
+      const sizeEntry = product.size.find((s) => s.size === dec.size);
+      if (!sizeEntry) {
         logger.warn("Size not found for stock decrement", { productId: id, size: dec.size });
         throw new Error(`Size ${dec.size} not found for product ${id}`);
       }
+      if (sizeEntry.quantity < deduct) {
+        logger.warn("Insufficient stock for product", {
+          productId: id,
+          size: dec.size,
+          available: sizeEntry.quantity,
+          requested: deduct,
+        });
+        throw new Error(
+          `Insufficient stock for size ${dec.size}. Available: ${sizeEntry.quantity}, Requested: ${deduct}`
+        );
+      }
     }
 
-    if (stockWasModified) {
-      await product.save();
-      logger.debug("Product stock decremented in database", { productId: id });
+    // Atomic conditional decrements: each succeeds only if the size still has
+    // enough stock, preventing concurrent overselling between validation and write.
+    let updated = product;
+    for (const dec of stockDecrements) {
+      const deduct = Number(dec.quantity);
+      const result = await Product.findOneAndUpdate(
+        {
+          _id: id,
+          isDeleted: false,
+          "size.size": dec.size,
+          "size.quantity": { $gte: deduct },
+        },
+        { $inc: { "size.$.quantity": -deduct } },
+        { new: true }
+      ).exec();
+
+      if (!result) {
+        logger.warn("Insufficient stock during atomic decrement", { productId: id, size: dec.size });
+        throw new Error(
+          `Insufficient stock for size ${dec.size} during decrement. Available stock may have changed.`
+        );
+      }
+      updated = result;
     }
 
-    return product;
+    logger.debug("Product stock decremented in database", { productId: id });
+    return updated;
   } catch (error) {
     logger.error("Error decrementing product stock:", error.message);
+    throw error;
+  }
+};
+
+export const incrementStock = async (id, stockIncrements) => {
+  try {
+    const product = await Product.findOne({ _id: id, isDeleted: false })
+      .select("size")
+      .exec();
+
+    if (!product) {
+      logger.debug("Product not found for stock increment", { productId: id });
+      return null;
+    }
+
+    for (const inc of stockIncrements) {
+      const increment = Number(inc.quantity);
+      if (!Number.isFinite(increment) || increment <= 0) {
+        throw new Error("Stock increment quantity must be a positive number");
+      }
+      const sizeEntry = product.size.find((s) => s.size === inc.size);
+      if (!sizeEntry) {
+        logger.warn("Size not found for stock increment", { productId: id, size: inc.size });
+        throw new Error(`Size ${inc.size} not found for product ${id}`);
+      }
+    }
+
+    let updated = product;
+    for (const inc of stockIncrements) {
+      const increment = Number(inc.quantity);
+      const result = await Product.findOneAndUpdate(
+        { _id: id, isDeleted: false, "size.size": inc.size },
+        { $inc: { "size.$.quantity": increment } },
+        { new: true }
+      ).exec();
+
+      if (!result) {
+        throw new Error(`Size ${inc.size} not found for product ${id} during increment`);
+      }
+      updated = result;
+    }
+
+    logger.debug("Product stock incremented in database", { productId: id });
+    return updated;
+  } catch (error) {
+    logger.error("Error incrementing product stock:", error.message);
     throw error;
   }
 };

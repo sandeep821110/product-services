@@ -24,6 +24,12 @@ jest.mock("./src/middleware/auth.middleware.js", () => ({
     }
     return res.status(403).json({ success: false, message: "Admin access required", code: "FORBIDDEN" });
   },
+  requirePermission: () => (req, res, next) => {
+    if (req.user && req.user.role === "admin") {
+      return next();
+    }
+    return res.status(403).json({ success: false, message: "Admin access required", code: "FORBIDDEN" });
+  },
 }));
 
 jest.mock("./src/middleware/upload.middleware.js", () => ({

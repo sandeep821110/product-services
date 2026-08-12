@@ -47,13 +47,24 @@ describe("Product Controller (Unit)", () => {
     it("should call the service with parsed query options and return products", async () => {
       req.query = { page: "2", limit: "5", sortBy: "price" };
       const mockProducts = [{ name: "Product 1" }];
-      service.getProducts.mockResolvedValue(mockProducts);
+      const mockResult = {
+        products: mockProducts,
+        total: 1,
+        page: 2,
+        limit: 5,
+        totalPages: 1,
+      };
+      service.getProducts.mockResolvedValue(mockResult);
 
       await controller.getProducts(req, res, next);
 
       expect(service.getProducts).toHaveBeenCalledWith({ page: 2, limit: 5, sortBy: "price", filters: {} });
       expect(res.status).toHaveBeenCalledWith(200);
-      expect(res.json).toHaveBeenCalledWith({ success: true, data: mockProducts });
+      expect(res.json).toHaveBeenCalledWith({
+        success: true,
+        data: mockProducts,
+        pagination: { page: 2, limit: 5, total: 1, totalPages: 1 },
+      });
     });
 
     it("should call next with error if service fails", async () => {

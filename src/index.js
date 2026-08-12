@@ -6,6 +6,7 @@ import compression from "compression";
 
 import { connectDB, closeDB } from "./config/db.js";
 import { connectRabbitMQ, closeRabbitMQ } from "./config/rabbitmq.js";
+import { connectKafka, closeKafka } from "./config/kafka.js";
 import redis from "./config/redis.js";
 import Product from "./models/product.model.js";
 import { logger } from "./utils/logger.js";
@@ -34,6 +35,7 @@ const startServer = async () => {
     logger.info("Connecting to external services...");
     await connectDB();
     await connectRabbitMQ();
+    connectKafka();
     logger.info("All external services connected successfully");
 
     // Seed the database with one product if it's empty
@@ -80,6 +82,7 @@ const startServer = async () => {
         try {
           await closeDB();
           await closeRabbitMQ();
+          await closeKafka();
           await redis.quit();
           logger.info("All connections closed successfully");
           process.exit(0);
@@ -98,6 +101,13 @@ const startServer = async () => {
 
     process.on("SIGINT", () => gracefulShutdown("SIGINT"));
     process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
+    process.on("unhandledRejection", (reason) => {
+      logger.error("Unhandled promise rejection:", reason);
+    });
+    process.on("uncaughtException", (err) => {
+      logger.error("Uncaught exception:", err);
+      gracefulShutdown("uncaughtException");
+    });
   } catch (err) {
     logger.error("Failed to start server:", err.message);
     process.exit(1);

@@ -1,6 +1,11 @@
 import mongoose from 'mongoose';
 
-const uri = 'mongodb+srv://monuku821110:1qyqD6xzRDPtn5Sr@cluster0.yvwwzxz.mongodb.net/product_services';
+const uri = process.env.PRODUCT_MONGO_URI;
+
+if (!uri) {
+  console.error('Set PRODUCT_MONGO_URI environment variable.');
+  process.exit(1);
+}
 
 try {
   await mongoose.connect(uri);
